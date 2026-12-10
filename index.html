@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Home Services Discovery Engine</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light;--bg:#fafaf7;--fg:#1d1d1b;--mut:#5f5f58;--card:#fff;--line:#d6d5cc;--acc:#1f5f8b;--accfg:#fff}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#16171a;--fg:#ececea;--mut:#a5a59d;--card:#202226;--line:#3a3c42;--acc:#7db7e0;--accfg:#101215}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#16171a;--fg:#ececea;--mut:#a5a59d;--card:#202226;--line:#3a3c42;--acc:#7db7e0;--accfg:#101215}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:1.5rem;margin:0 0 4px}h2{font-size:1.15rem;margin:28px 0 8px}
+p,li{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+textarea{width:100%;min-height:150px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+button{background:var(--acc);color:var(--accfg);border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;cursor:pointer;margin:8px 8px 0 0}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.88rem;min-width:900px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+th{color:var(--mut)}
+select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:3px;font:inherit;max-width:190px}
+.bar{display:flex;align-items:center;gap:8px;margin:4px 0}
+.bar .l{width:270px;font-size:.9rem;flex:none}
+.bar .b{height:14px;background:var(--acc);border-radius:3px}
+.bar .n{font-size:.85rem;color:var(--mut)}
+.note{font-size:.9rem}#status{margin-top:8px;color:var(--mut)}
+</style></head>
+<body><main>
+<h1>Home services discovery engine</h1>
+<p>Question it answers: when a customer’s <em>next</em> home need appears, where does it go, and why not back to Urban Company? Each item is tagged against the five steps of the repeat-booking metric, so themes map straight to what a product can change.</p>
+
+<div class="card">
+<strong>1. Load or paste items</strong>
+<p class="note">The project dataset holds short excerpts from 31 public Reddit comments (Bengaluru, Chennai, Kochi, Delhi, Jaipur) and 10 survey responses. You can also paste your own public text: one item per block, blank line between blocks. No names, phone numbers or addresses.</p>
+<textarea id="in" placeholder="Paste items here, or load the project dataset…"></textarea>
+<button id="load" class="sec">Load project dataset (41 items)</button>
+<button id="run">Analyse</button>
+<button class="sec" id="csv" disabled>Download CSV</button>
+<div id="status"></div>
+</div>
+
+<div id="out" hidden>
+<h2>2. Where did the next need go?</h2><div class="card" id="dest"></div>
+<h2>3. Barriers, by metric step</h2><div class="card" id="themes"></div>
+<h2>4. Bias check</h2><div class="card" id="bias"></div>
+<h2>5. Golden set and corrections</h2>
+<p class="note">Label about 20 rows in the last column before reading the engine’s barrier. Changing the engine’s barrier counts as a correction.</p>
+<div class="card" id="agree"></div>
+<div class="card scroll"><table><thead><tr><th>#</th><th>Item</th><th>Category</th><th>Stage</th><th>Rebook signal</th><th>Tone</th><th>Next need went to</th><th>UC considered?</th><th>Barrier (engine)</th><th>My label</th></tr></thead><tbody id="rows"></tbody></table></div>
+</div>
+
+<h2>How it handles the two biases</h2>
+<ul>
+<li><strong>Negativity bias:</strong> each barrier shows how many neutral or positive voices raise it, and tone counts are shown beside it.</li>
+<li><strong>Silent customers:</strong> they leave no public text, so the report says they are missing. The survey and follow-up replies are the only route to them.</li>
+</ul>
+<p class="note">Limits: tags come from an AI model and need your golden-set check; the dataset is small and drawn from public posts and one personal network, so read counts as directional.</p>
+</main>
+<script>
+const B={uc_for_next_need:"Step 3 ok",s2_postponed_or_not_noticed:"Step 2",s3_habit_or_awareness:"Step 3",s4_trust_in_category:"Step 4",s5_defect_guardrail:"Step 5",no_local_network_uc_is_default:"Step 3 ok",satisfied_no_stated_reason:"Step 3",pre_booking_doubt:"Step 4",out_of_scope_price_or_coverage:"Out of scope",other:"Other"};
+const THEMES=Object.keys(B);
+const R=[
+["Bengaluru",`my go to for any home related work from the smallest service`],
+["Bengaluru",`Have been using Urban Company since 3-4 years.`],
+["Bengaluru",`[cleaning, used a couple of times] It was alright, no complaints but nothing fancy either.`],
+["Bengaluru",`why does this thread read like an ad for Urban Company?`],
+["Chennai",`[bathroom cleaning, rented house] he literally broke the corner of the tiles`],
+["Chennai",`[fridge cleaning, first booking] i noticed he broke the freezer panel`],
+["Chennai",`[bathroom cleaning, 2024] That's when I stopped using urban company completely.`],
+["Chennai",`[suggests a do-it-yourself Harpic method for tile stains]`],
+["Chennai",`bro raise an isse again to uc they will refund upto 10k`],
+["Kochi",`very vague and mixed responses about the services provided here in Kochi`],
+["Kochi",`My area in specific seems to be a deadzone for UC [used another app instead]`],
+["Kochi",`Joboy just sends random people they can find for work`],
+["Kochi",`I am satisfied with their service for long.`],
+["Kochi",`Tried them once. They are pretty good.`],
+["Bengaluru",`[washing machine] confirmed that only the drain motor was faulty [UC quoted about 3400, local tech charged 1600]`],
+["Bengaluru",`don't get old equipment repaired ,ditch it and buy new one`],
+["Bengaluru",`Electronics repair from urban company is all luck based.`],
+["Bengaluru",`their diagnosis always ends in a gas issue`],
+["Bengaluru",`Urban guys are ok for other small work but not big appliances`],
+["Bengaluru",`[washing machine] He was persistent that it was a PCB error [declined; machine works fine now]`],
+["Bengaluru",`got scammed 2k. Later realised what he did.`],
+["Delhi",`I live in an area where I don't know anyone for this work.`],
+["Delhi",`I personally don't think an exact alternative of UC exists`],
+["Delhi",`just search the service on google and add "near me"`],
+["Delhi",`[suggests NoBrokerHood as an alternative]`],
+["Delhi",`Check on flipkart once!!`],
+["Jaipur",`Want to give a try but getting a little skeptical`],
+["Jaipur",`I recently moved to Jaipur and don't know any good salons.`],
+["Jaipur",`It's good. Clean and professional`],
+["Jaipur",`itna ameer nhi hua abhi`],
+["Jaipur",`Check lakme salon.`]
+].map(([c,t])=>`[Reddit · ${c}] ${t}`);
+const S=[
+"[Survey · Bangalore] First service: salon. Total bookings: 2. Rebooked within 90 days: no. Later need: pest control. First thing done for a need: book UC.",
+"[Survey · Kolkata] First service: deep cleaning. Total bookings: 2. Rebooked within 90 days: yes. Later need: not stated.",
+"[Survey · Pune] First service: salon. Total bookings: 3-5. Rebooked within 90 days: yes. Later need: plumbing repair and cleaning. \"For salon I open Urban Company, for repairs I call the local person I know\"",
+"[Survey · Kolkata] First service: AC. Total bookings: 2. Rebooked within 90 days: no. Later need: yes. First thing done: find someone on the UC app.",
+"[Survey · Bangalore] First service: salon. Total bookings: 5+. Rebooked within 90 days: yes. Later need: repair. First thing done: UC.",
+"[Survey · Bengaluru] First service: deep cleaning. Total bookings: 5+. Rebooked within 90 days: yes. Later need: AC. First thing done: google.",
+"[Survey · Bangalore, booked over 6 months ago] First service: appliance repair. Total bookings: 1. Rebooked within 90 days: no. Later need: none. First thing done: look on UC.",
+"[Survey · Bhubaneswar, booked over 6 months ago] First service: deep cleaning. Total bookings: 3-5. Rebooked within 90 days: no. Later need: chimney. First thing done: UC.",
+"[Survey · Kolkata, booked over 6 months ago] First service: deep cleaning. Total bookings: 3-5. Rebooked within 90 days: no. Later need: none.",
+"[Survey · Bangalore, booked over 6 months ago] First service: salon. Total bookings: 5+. Rebooked within 90 days: not sure. Later need: cleaning. First thing done: google search."
+];
+let rows=[];const $=id=>document.getElementById(id);
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const split=s=>{let a=s.split(/\n\s*\n+/).map(x=>x.trim()).filter(Boolean);if(a.length===1)a=s.split(/\n/).map(x=>x.trim()).filter(Boolean);return a};
+$("load").onclick=()=>{$("in").value=[...R,...S].join("\n\n")};
+
+$("run").onclick=async()=>{
+  const items=split($("in").value);
+  if(!items.length){$("status").textContent="Load or paste items first.";return}
+  const sample=await (window.claude&&window.claude.use?window.claude.use("sample"):null);
+  if(!sample){$("status").textContent="Claude is not reachable from a chat preview. Open this page’s own claude.ai/artifact link in a new browser tab, signed in, and try again.";return}
+  $("run").disabled=true;rows=[];
+  try{
+    for(let i=0;i<items.length;i+=8){
+      const batch=items.slice(i,i+8);
+      $("status").textContent="Tagging "+Math.min(i+8,items.length)+" of "+items.length+"…";
+      const prompt=`You tag public posts and survey answers about home services in India. Return ONLY a JSON array, one object per item, same order, no markdown.
+Fields: "i" (item number), "category" (ac|deep_cleaning|salon|plumbing_electrical|appliance_repair|pest_control|painting|other|unclear), "stage" (pre_booking|post_booking|repeat_user|lapsed|unclear), "rebook" (rebooked|not_rebooked|one_time_satisfied|unclear), "tone" (positive|neutral|negative), "dest" (where the customer's next or alternative need went: uc|google|local_provider|neighbour_family|competitor_app|diy|postponed|none|unstated), "considered" (was Urban Company considered for that need: yes|no|unclear), "city", "reason" (exact quote from the item under 12 words, or ""), "theme" (the main barrier, exactly one of: ${THEMES.join(", ")}), "doubt" (true if it reads like an ad).
+Barrier meanings: uc_for_next_need = went to UC for the next need; s2_postponed_or_not_noticed = need ignored or delayed; s3_habit_or_awareness = defaults to google/local/known person or UC not seen as covering the need; s4_trust_in_category = distrusts UC for this kind of job, or one bad job closed off UC; s5_defect_guardrail = damage or failed job; no_local_network_uc_is_default = uses UC because they know no local provider; satisfied_no_stated_reason = positive but gives no sign of rebooking; pre_booking_doubt = unsure before trying; out_of_scope_price_or_coverage = price, payment or area not served.
+Rules: use only what the text says; if unclear use "unclear" or "unstated"; bracketed text is a neutral note, not a quote.
+Items:
+${batch.map((t,k)=>(i+k+1)+". "+t.slice(0,700)).join("\n")}`;
+      const res=await sample.json(prompt);
+      const arr=Array.isArray(res)?res:(res&&res.items)||[];
+      batch.forEach((t,k)=>{const r=arr.find(x=>Number(x.i)===i+k+1)||arr[k]||{};
+        rows.push({n:i+k+1,text:t,category:r.category||"unclear",city:r.city||"unstated",stage:r.stage||"unclear",rebook:r.rebook||"unclear",tone:r.tone||"neutral",dest:r.dest||"unstated",cons:r.considered||"unclear",reason:r.reason||"",theme:THEMES.includes(r.theme)?r.theme:"other",doubt:!!r.doubt,mine:"",corrected:false})});
+    }
+    $("status").textContent="Done: "+rows.length+" items tagged.";render();
+  }catch(e){$("status").textContent="Stopped: "+((e&&e.message)||"an error occurred")+". "+rows.length+" items tagged before this.";if(rows.length)render()}
+  $("run").disabled=false;
+};
+
+function opts(s,cur,blank){if(blank)s.append(new Option("—",""));THEMES.forEach(t=>s.append(new Option(t,t)));s.value=cur}
+function render(){
+  $("out").hidden=false;$("csv").disabled=!rows.length;
+  const tb=$("rows");tb.textContent="";
+  rows.forEach(r=>{
+    const tr=document.createElement("tr");
+    tr.append(el("td",r.n),el("td",r.text.length>140?r.text.slice(0,140)+"…":r.text),el("td",r.category),el("td",r.stage),el("td",r.rebook),el("td",r.tone+(r.doubt?" (doubt)":"")),el("td",r.dest),el("td",r.cons));
+    const a=el("td"),s1=document.createElement("select");opts(s1,r.theme,false);s1.onchange=()=>{r.theme=s1.value;r.corrected=true;stats()};a.append(s1);
+    const b=el("td"),s2=document.createElement("select");opts(s2,r.mine,true);s2.onchange=()=>{r.mine=s2.value;stats()};b.append(s2);
+    tr.append(a,b);tb.append(tr);
+  });stats();
+}
+function bars(box,pairs,total){pairs.forEach(([l,n,x])=>{const d=el("div",null,"bar");d.append(el("span",l,"l"));const b=el("span",null,"b");b.style.width=Math.max(4,Math.round(n/total*280))+"px";d.append(b,el("span",n+" of "+total+(x?" · "+x:""),"n"));box.append(d)})}
+const cnt=(k)=>{const c={};rows.forEach(r=>c[r[k]]=(c[r[k]]||0)+1);return Object.entries(c).sort((a,b)=>b[1]-a[1])};
+function stats(){
+  const N=rows.length;
+  const d=$("dest");d.textContent="";
+  const known=rows.filter(r=>r.dest!=="unstated"&&r.dest!=="none");
+  d.append(el("p","Only items that say where a need went are counted: "+known.length+" of "+N+". Compare 'uc' with the off-platform routes.","note"));
+  bars(d,cnt("dest").filter(([k])=>k!=="unstated"&&k!=="none"),Math.max(known.length,1));
+  const t=$("themes");t.textContent="";
+  bars(t,cnt("theme").map(([k,n])=>[k+" ("+B[k]+")",n]),N);
+  const bi=$("bias");bi.textContent="";
+  const tone={};rows.forEach(r=>tone[r.tone]=(tone[r.tone]||0)+1);
+  bi.append(el("p","Tone: "+Object.entries(tone).map(([k,v])=>k+" "+v).join(", ")+".","note"),el("strong","Barriers raised by neutral or positive voices"));
+  bars(bi,cnt("theme").map(([k])=>{const m=rows.filter(r=>r.theme===k),q=m.filter(r=>r.tone!=="negative").length;return[k,q,Math.round(q/m.length*100)+"% of its items"]}).filter(x=>x[1]>0),N);
+  const rb=cnt("rebook");bi.append(el("p","Rebook signals: "+rb.map(([k,v])=>k+" "+v).join(", ")+". Customers who left silently are not in this data.","note"));
+  const g=rows.filter(r=>r.mine),ok=g.filter(r=>r.mine===r.theme).length,ag=$("agree");ag.textContent="";
+  ag.append(el("strong","Golden set: "+g.length+" hand-labelled"),el("p",g.length?"Agreement with the engine: "+ok+" of "+g.length+" ("+Math.round(ok/g.length*100)+"%). Corrections to engine barriers: "+rows.filter(r=>r.corrected).length+".":"Label about 20 rows in the last column to measure agreement.","note"));
+}
+$("csv").onclick=async()=>{
+  const d=await (window.claude&&window.claude.use?window.claude.use("downloads"):null);
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const h=["n","text","category","city","stage","rebook","tone","next_need_went_to","uc_considered","reason","engine_barrier","metric_step","my_label","corrected","doubt"];
+  const csv=[h.join(","),...rows.map(r=>[r.n,r.text,r.category,r.city,r.stage,r.rebook,r.tone,r.dest,r.cons,r.reason,r.theme,B[r.theme],r.mine,r.corrected,r.doubt].map(q).join(","))].join("\n");
+  if(d){try{await d.save({filename:"discovery_engine_output.csv",data:csv})}catch(e){$("status").textContent="Download was cancelled."}}
+  else{$("status").textContent="Download is unavailable here. Copy the table into your sheet."}
+};
+</script></body></html>
